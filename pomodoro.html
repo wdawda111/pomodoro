@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-mode="work">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pomodoro Timer</title>
+<style>
+  :root {
+    --bg: #0f0f14;
+    --card-bg: rgba(30, 30, 45, 0.6);
+    --text: #e0e0e0;
+    --text-secondary: #888;
+    --ring-track: rgba(255, 255, 255, 0.08);
+    --btn-bg: rgba(255, 255, 255, 0.06);
+    --btn-hover: rgba(255, 255, 255, 0.12);
+    --btn-active: rgba(255, 255, 255, 0.18);
+  }
+
+  [data-mode="work"] {
+    --accent: #e74c3c;
+    --accent-glow: rgba(231, 76, 60, 0.3);
+  }
+  [data-mode="shortBreak"] {
+    --accent: #2ecc71;
+    --accent-glow: rgba(46, 204, 113, 0.3);
+  }
+  [data-mode="longBreak"] {
+    --accent: #3498db;
+    --accent-glow: rgba(52, 152, 219, 0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex; justify-content: center; align-items: center;
+    min-height: 100vh; user-select: none; -webkit-user-select: none;
+    overflow: hidden;
+  }
+
+  /* Subtle animated background gradient */
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background: radial-gradient(ellipse at 50% 30%, var(--accent-glow), transparent 60%);
+    transition: background 0.8s ease;
+    pointer-events: none; z-index: 0;
+  }
+
+  .card {
+    position: relative; z-index: 1;
+    background: var(--card-bg);
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 28px; padding: 48px 44px 36px;
+    width: 380px; display: flex; flex-direction: column; align-items: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+  }
+
+  .header {
+    font-size: 13px; font-weight: 500; letter-spacing: 3px;
+    text-transform: uppercase; color: var(--text-secondary); margin-bottom: 28px;
+  }
+
+  /* ---- SVG Ring ---- */
+  .ring-container { position: relative; width: 240px; height: 240px; margin-bottom: 16px; }
+
+  .ring-container svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+
+  .ring-track {
+    fill: none; stroke: var(--ring-track); stroke-width: 10;
+  }
+
+  .ring-progress {
+    fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear, stroke 0.6s ease;
+  }
+
+  .ring-progress.pulse {
+    animation: ringPulse 0.4s ease-in-out 2;
+  }
+
+  @keyframes ringPulse {
+    0%, 100% { stroke-width: 10; }
+    50% { stroke-width: 14; opacity: 0.7; }
+  }
+
+  /* Timer text in center of ring */
+  .timer-display {
+    position: absolute; inset: 0; display: flex;
+    flex-direction: column; align-items: center; justify-content: center;
+  }
+
+  .time {
+    font-size: 56px; font-weight: 300; font-variant-numeric: tabular-nums;
+    letter-spacing: 2px; line-height: 1;
+  }
+
+  .mode-label {
+    font-size: 14px; font-weight: 500; letter-spacing: 2px;
+    text-transform: uppercase; color: var(--accent);
+    transition: color 0.6s ease; margin-top: 6px;
+  }
+
+  .mode-label.done { color: var(--accent); animation: labelFlash 0.5s ease 2; }
+
+  @keyframes labelFlash {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* ---- Controls ---- */
+  .controls { display: flex; gap: 10px; margin: 24px 0 20px; }
+
+  button {
+    font-family: inherit; font-size: 14px; font-weight: 500;
+    border: 1px solid rgba(255,255,255,0.1); border-radius: 12px;
+    padding: 10px 20px; cursor: pointer; color: var(--text);
+    background: var(--btn-bg); transition: all 0.2s ease;
+    outline: none; letter-spacing: 0.5px;
+  }
+  button:hover { background: var(--btn-hover); border-color: rgba(255,255,255,0.18); }
+  button:active { background: var(--btn-active); transform: scale(0.97); }
+
+  button.primary {
+    background: var(--accent); border-color: var(--accent);
+    color: #fff; min-width: 90px;
+    transition: background 0.6s ease, border-color 0.6s ease;
+  }
+  button.primary:hover {
+    filter: brightness(1.15); background: var(--accent);
+  }
+
+  button:disabled { opacity: 0.3; pointer-events: none; }
+
+  /* ---- Session Dots ---- */
+  .session-dots { display: flex; gap: 8px; margin-bottom: 16px; }
+
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--ring-track); transition: all 0.3s ease;
+  }
+  .dot.filled { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
+
+  /* ---- Stats ---- */
+  .stats {
+    font-size: 12px; color: var(--text-secondary); letter-spacing: 0.5px;
+  }
+
+  .stats span { color: var(--accent); font-weight: 600; transition: color 0.6s ease; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="header">Pomodoro Timer</div>
+
+  <div class="ring-container">
+    <svg viewBox="0 0 200 200">
+      <circle class="ring-track" cx="100" cy="100" r="88"/>
+      <circle class="ring-progress" id="ringProgress" cx="100" cy="100" r="88"
+              stroke-dasharray="552.92" stroke-dashoffset="0"/>
+    </svg>
+    <div class="timer-display">
+      <div class="time" id="timerDisplay">25:00</div>
+      <div class="mode-label" id="modeLabel">Work</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="btnSkip" disabled>Skip</button>
+    <button id="btnMain" class="primary">Start</button>
+    <button id="btnReset" disabled>Reset</button>
+  </div>
+
+  <div class="session-dots" id="sessionDots">
+    <div class="dot"></div>
+    <div class="dot"></div>
+    <div class="dot"></div>
+    <div class="dot"></div>
+  </div>
+
+  <div class="stats">Completed: <span id="completedCount">0</span> pomodoros</div>
+</div>
+
+<script>
+  // ── Constants ──────────────────────────────────────────────────
+  const DURATIONS = { work: 25 * 60, shortBreak: 5 * 60, longBreak: 15 * 60 };
+  const MODE_LABELS = { work: 'Work', shortBreak: 'Short Break', longBreak: 'Long Break' };
+  const CIRCUMFERENCE = 2 * Math.PI * 88; // ~552.92
+
+  // ── State ──────────────────────────────────────────────────────
+  const state = {
+    timerState: 'idle',        // idle | running | paused | finished
+    mode: 'work',
+    remainingSeconds: DURATIONS.work,
+    totalSeconds: DURATIONS.work,
+    completedPomodoros: parseInt(localStorage.getItem('pomodoroCount') || '0', 10),
+    completedWorkThisCycle: 0,
+    lastTickTime: null,        // Date.now() of last tick, for drift correction
+    tickTimer: null,           // setInterval handle
+  };
+
+  // ── DOM refs ──────────────────────────────────────────────────
+  const $root = document.documentElement;
+  const $display = document.getElementById('timerDisplay');
+  const $modeLabel = document.getElementById('modeLabel');
+  const $ring = document.getElementById('ringProgress');
+  const $btnMain = document.getElementById('btnMain');
+  const $btnSkip = document.getElementById('btnSkip');
+  const $btnReset = document.getElementById('btnReset');
+  const $dots = document.getElementById('sessionDots');
+  const $count = document.getElementById('completedCount');
+
+  // ── Audio ──────────────────────────────────────────────────────
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function playChime() {
+    try {
+      ensureAudio();
+      const now = audioCtx.currentTime;
+      const notes = state.mode === 'work' ? [523.25, 659.25, 783.99] : [392, 523.25, 659.25]; // C5-E5-G5 or G4-C5-E5
+      notes.forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0, now + i * 0.15);
+        gain.gain.linearRampToValueAtTime(0.3, now + i * 0.15 + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.15 + 0.7);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.15);
+        osc.stop(now + i * 0.15 + 0.8);
+      });
+    } catch (_) { /* audio not available */ }
+  }
+
+  // ── Notifications ──────────────────────────────────────────────
+  function requestNotificationPermission() {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+  }
+
+  function showNotification() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const body = state.mode === 'work'
+      ? 'Work session complete! Time for a break.'
+      : 'Break is over! Ready to focus.';
+    new Notification('Pomodoro Timer', {
+      body,
+      requireInteraction: true,
+      silent: true,
+      icon: 'data:image/svg+xml,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#e74c3c"/><circle cx="24" cy="20" r="5" fill="#c0392b"/></svg>'
+      ),
+    });
+  }
+
+  // ── Render ─────────────────────────────────────────────────────
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  function updateDisplay() {
+    $display.textContent = formatTime(state.remainingSeconds);
+    $modeLabel.textContent = state.timerState === 'finished'
+      ? 'Done!'
+      : MODE_LABELS[state.mode];
+
+    // Ring progress
+    const ratio = state.remainingSeconds / state.totalSeconds;
+    $ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - ratio);
+  }
+
+  function updateButtons() {
+    switch (state.timerState) {
+      case 'idle':
+        $btnMain.textContent = 'Start';
+        $btnMain.classList.add('primary');
+        $btnSkip.disabled = true;
+        $btnReset.disabled = true;
+        break;
+      case 'running':
+        $btnMain.textContent = 'Pause';
+        $btnMain.classList.remove('primary');
+        $btnSkip.disabled = false;
+        $btnReset.disabled = false;
+        break;
+      case 'paused':
+        $btnMain.textContent = 'Resume';
+        $btnMain.classList.add('primary');
+        $btnSkip.disabled = false;
+        $btnReset.disabled = false;
+        break;
+      case 'finished':
+        $btnMain.textContent = 'Next';
+        $btnMain.classList.add('primary');
+        $btnSkip.disabled = true;
+        $btnReset.disabled = false;
+        break;
+    }
+  }
+
+  function updateDots() {
+    const dots = $dots.querySelectorAll('.dot');
+    dots.forEach((dot, i) => {
+      dot.classList.toggle('filled', i < state.completedWorkThisCycle);
+    });
+  }
+
+  function updateStats() {
+    $count.textContent = state.completedPomodoros;
+  }
+
+  function renderAll() {
+    updateDisplay();
+    updateButtons();
+    updateDots();
+    updateStats();
+  }
+
+  // ── Mode switching ─────────────────────────────────────────────
+  function setMode(mode) {
+    state.mode = mode;
+    state.remainingSeconds = DURATIONS[mode];
+    state.totalSeconds = DURATIONS[mode];
+    $root.setAttribute('data-mode', mode);
+  }
+
+  function nextModeAfterWork() {
+    state.completedPomodoros++;
+    state.completedWorkThisCycle++;
+    localStorage.setItem('pomodoroCount', state.completedPomodoros);
+
+    if (state.completedWorkThisCycle % 4 === 0) {
+      state.completedWorkThisCycle = 0;
+      setMode('longBreak');
+    } else {
+      setMode('shortBreak');
+    }
+  }
+
+  function nextModeAfterBreak() {
+    setMode('work');
+  }
+
+  function advanceMode() {
+    if (state.mode === 'work') {
+      nextModeAfterWork();
+    } else {
+      nextModeAfterBreak();
+    }
+    resetRingTransition();
+  }
+
+  // Skip: change mode without counting (lost progress)
+  function skipMode() {
+    if (state.mode === 'work') {
+      if (state.completedWorkThisCycle % 4 === 0 && state.completedWorkThisCycle > 0) {
+        state.completedWorkThisCycle = 0;
+        setMode('longBreak');
+      } else {
+        setMode('shortBreak');
+      }
+    } else {
+      setMode('work');
+    }
+    resetRingTransition();
+  }
+
+  function resetRingTransition() {
+    $ring.classList.remove('pulse');
+    $ring.style.transition = 'none';
+    $ring.style.strokeDashoffset = '0';
+    // eslint-disable-next-line no-unused-expressions
+    $ring.offsetHeight; // reflow
+    $ring.style.transition = 'stroke-dashoffset 1s linear, stroke 0.6s ease';
+  }
+
+  // ── Timer tick ─────────────────────────────────────────────────
+  function tick() {
+    const now = Date.now();
+    if (state.lastTickTime === null) { state.lastTickTime = now; return; }
+    const elapsed = Math.floor((now - state.lastTickTime) / 1000);
+    if (elapsed <= 0) return;
+    state.lastTickTime = now;
+    state.remainingSeconds = Math.max(0, state.remainingSeconds - elapsed);
+    updateDisplay();
+
+    if (state.remainingSeconds <= 0) {
+      onFinished();
+    }
+  }
+
+  function startTimer() {
+    state.timerState = 'running';
+    state.lastTickTime = Date.now();
+    state.tickTimer = setInterval(tick, 200);
+  }
+
+  function stopTimer() {
+    if (state.tickTimer) { clearInterval(state.tickTimer); state.tickTimer = null; }
+    state.lastTickTime = null;
+  }
+
+  // ── Session lifecycle ──────────────────────────────────────────
+  function onFinished() {
+    stopTimer();
+    state.timerState = 'finished';
+    state.remainingSeconds = 0;
+    updateDisplay();
+    updateButtons();
+
+    // Visual pulse
+    $ring.classList.add('pulse');
+    $modeLabel.textContent = 'Done!';
+    $modeLabel.classList.add('done');
+
+    // Audio + notification
+    playChime();
+    showNotification();
+
+    // Auto-advance after 4 seconds
+    setTimeout(() => {
+      if (state.timerState === 'finished') {
+        advanceMode();
+        state.timerState = 'idle';
+        updateDisplay();
+        updateButtons();
+        updateDots();
+        updateStats();
+        $modeLabel.classList.remove('done');
+      }
+    }, 4000);
+  }
+
+  // ── Actions ────────────────────────────────────────────────────
+  function actionStart() {
+    requestNotificationPermission(); // ask on first user gesture
+    ensureAudio(); // unlock audio context
+
+    if (state.timerState === 'finished') {
+      advanceMode();
+      updateDots();
+      updateStats();
+      $modeLabel.classList.remove('done');
+      $ring.classList.remove('pulse');
+    }
+    startTimer();
+    updateDisplay();
+    updateButtons();
+  }
+
+  function actionPause() {
+    stopTimer();
+    state.timerState = 'paused';
+    updateButtons();
+  }
+
+  function actionResume() {
+    startTimer();
+    updateButtons();
+  }
+
+  function actionReset() {
+    stopTimer();
+    state.timerState = 'idle';
+    state.remainingSeconds = state.totalSeconds;
+    $ring.classList.remove('pulse');
+    $modeLabel.classList.remove('done');
+    renderAll();
+  }
+
+  function actionSkip() {
+    stopTimer();
+    $ring.classList.remove('pulse');
+    $modeLabel.classList.remove('done');
+    skipMode();
+    state.timerState = 'idle';
+    renderAll();
+  }
+
+  // ── Event binding ──────────────────────────────────────────────
+  $btnMain.addEventListener('click', () => {
+    switch (state.timerState) {
+      case 'idle': return actionStart();
+      case 'running': return actionPause();
+      case 'paused': return actionResume();
+      case 'finished': return actionStart();
+    }
+  });
+
+  $btnReset.addEventListener('click', actionReset);
+  $btnSkip.addEventListener('click', actionSkip);
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); $btnMain.click(); }
+    if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) { $btnReset.click(); }
+    if (e.code === 'KeyS' && !e.ctrlKey && !e.metaKey) { $btnSkip.click(); }
+  });
+
+  // Warn before closing with active timer
+  window.addEventListener('beforeunload', (e) => {
+    if (state.timerState === 'running') {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  // ── Init ───────────────────────────────────────────────────────
+  function init() {
+    $ring.style.strokeDasharray = CIRCUMFERENCE;
+    $ring.style.strokeDashoffset = '0';
+    renderAll();
+  }
+
+  init();
+</script>
+</body>
+</html>
